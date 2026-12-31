@@ -2,18 +2,57 @@ services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: calculator
-      POSTGRES_USER: calculator
-      POSTGRES_PASSWORD: calculator
+      POSTGRES_DB: ${CALCULATOR_DB_NAME:-calculator}
+      POSTGRES_USER: ${CALCULATOR_DB_USER:-calculator}
+      POSTGRES_PASSWORD: ${CALCULATOR_DB_PASSWORD:-calculator}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - calculator-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U calculator -d calculator"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 5s
+
+  api:
+    image: sezzle-calculator-api:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_PROFILE: develop
+      APP_PORT: "7070"
+      PORT: ""
+      DATABASE_URL: "postgres://${CALCULATOR_DB_USER:-calculator}:${CALCULATOR_DB_PASSWORD:-calculator}@db:5432/${CALCULATOR_DB_NAME:-calculator}?sslmode=disable"
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      AUTO_MIGRATE: "true"
+    ports:
+      - "127.0.0.1:7070:7070"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  frontend:
+    build:
+      context: ../sezzle-calculator-front
+      dockerfile: Dockerfile
+      args:
+        APP_PROFILE: develop
+        VITE_API_BASE_URL: http://localhost:7070
+    ports:
+      - "127.0.0.1:5173:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
 volumes:
   calculator-postgres:
