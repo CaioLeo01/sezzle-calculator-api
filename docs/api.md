@@ -1,6 +1,6 @@
 # API REST
 
-A base local é `http://localhost:7070`. A interface Swagger UI em `/swagger/` permite enviar requests; o documento OpenAPI é servido em `/swagger/openapi.json`.
+A base local é `http://localhost:7070`. A interface Swagger UI em `/swagger/` permite enviar requests; o documento OpenAPI é servido em `/swagger/openapi.json`. O servidor documentado é relativo à origem atual: em local aponta para `localhost:7070` e, no Railway, para o domínio público da API.
 
 ## Calcular
 

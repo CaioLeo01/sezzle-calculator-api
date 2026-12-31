@@ -273,18 +273,26 @@ func TestHealthEndpoints(t *testing.T) {
 }
 
 func TestCORSAndSwagger(t *testing.T) {
-	handler := NewRouter(&fakeService{}, &fakeReadiness{}, []string{"http://localhost:5173"})
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
-	req.Header.Set("Origin", "http://localhost:5173")
-	req.Header.Set("Access-Control-Request-Method", "POST")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
-		t.Fatalf("CORS preflight = %d, headers = %#v", rec.Code, rec.Header())
+	allowedOrigins := []string{
+		"http://localhost:5173",
+		"http://127.0.0.1:5173",
+		"http://localhost:4173",
+		"http://127.0.0.1:4173",
 	}
-	req = httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
+	handler := NewRouter(&fakeService{}, &fakeReadiness{}, allowedOrigins)
+	for _, origin := range allowedOrigins {
+		req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != origin {
+			t.Errorf("CORS preflight for %s = %d, headers = %#v", origin, rec.Code, rec.Header())
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
 	req.Header.Set("Origin", "https://untrusted.example")
-	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("untrusted CORS preflight = %d, headers = %#v", rec.Code, rec.Header())
@@ -300,5 +308,16 @@ func TestCORSAndSwagger(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/health/ready") {
 		t.Fatalf("OpenAPI status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var specification struct {
+		Servers []struct {
+			URL string `json:"url"`
+		} `json:"servers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &specification); err != nil {
+		t.Fatalf("decode OpenAPI document: %v", err)
+	}
+	if len(specification.Servers) != 1 || specification.Servers[0].URL != "/" {
+		t.Fatalf("OpenAPI servers = %#v, want one relative server at /", specification.Servers)
 	}
 }
