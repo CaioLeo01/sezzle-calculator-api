@@ -301,4 +301,15 @@ func TestCORSAndSwagger(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/health/ready") {
 		t.Fatalf("OpenAPI status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+	var specification struct {
+		Servers []struct {
+			URL string `json:"url"`
+		} `json:"servers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &specification); err != nil {
+		t.Fatalf("decode OpenAPI document: %v", err)
+	}
+	if len(specification.Servers) != 1 || specification.Servers[0].URL != "/" {
+		t.Fatalf("OpenAPI servers = %#v, want one relative server at /", specification.Servers)
+	}
 }

@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "description": "API REST para operações aritméticas e histórico persistido. Os cálculos usam float64 e não são destinados a uso financeiro."
   },
-  "servers": [{ "url": "http://localhost:7070" }],
+  "servers": [{ "url": "/" }],
   "paths": {
     "/api/v1/calculations": {
       "post": {
