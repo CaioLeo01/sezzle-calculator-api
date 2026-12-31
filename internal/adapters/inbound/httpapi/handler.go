@@ -42,8 +42,10 @@ func NewRouter(service CalculationUseCases, readiness ReadinessChecker, allowedO
 		http.Redirect(w, r, "/swagger/", http.StatusMovedPermanently)
 	})
 	mux.HandleFunc("GET /swagger/", h.swaggerUI)
+	mux.HandleFunc("GET /swagger/{asset}", h.swaggerAsset)
 	mux.HandleFunc("GET /swagger/openapi.json", h.openapi)
-	return cors(mux, allowedOrigins)
+	limited := rateLimitAPI(mux, newIPRateLimiter(defaultRateRefillPerSecond, defaultRateBurst, maxRateLimitClients, rateLimitInactiveAfter, rateLimitCleanupInterval))
+	return securityHeaders(cors(limited, allowedOrigins))
 }
 
 func (h *Handler) live(w http.ResponseWriter, _ *http.Request) {
