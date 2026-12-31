@@ -30,7 +30,7 @@ func TestLoadFromUsesProfileAndProcessOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadFromRejectsUnknownOrMissingProfile(t *testing.T) {
+func TestLoadFromRejectsUnknownProfile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APP_PROFILE=unknown\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -43,17 +43,57 @@ func TestLoadFromRejectsUnknownOrMissingProfile(t *testing.T) {
 
 func TestLoadFromValidatesRequiredValues(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APP_PROFILE=develop\nAPP_PORT=7070\nDATABASE_URL=postgres://localhost/db?sslmode=disable\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APP_PROFILE=develop\nAPP_PORT=7070\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadFrom(dir, func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "profile file") {
-		t.Fatalf("missing profile file error = %v", err)
+	if _, err := LoadFrom(dir, func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("missing database URL error = %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env.develop"), []byte("APP_PORT=0\nDATABASE_URL=not-a-url\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFrom(dir, func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "APP_PORT") {
 		t.Fatalf("invalid port error = %v", err)
+	}
+}
+
+func TestLoadFromUsesProcessValuesWhenProfileFileIsMissing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APP_PROFILE=develop\nAPP_PORT=7080\nDATABASE_URL=\nCORS_ALLOWED_ORIGINS=\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	process := map[string]string{
+		"APP_PROFILE":          "homol",
+		"APP_PORT":             "7090",
+		"PORT":                 "8081",
+		"DATABASE_URL":         "postgres://railway:secret@postgres.railway.internal:5432/calculator?sslmode=require",
+		"CORS_ALLOWED_ORIGINS": "https://calculator.example",
+	}
+	cfg, err := LoadFrom(dir, func(key string) (string, bool) { value, ok := process[key]; return value, ok })
+	if err != nil {
+		t.Fatalf("LoadFrom() error = %v", err)
+	}
+	if cfg.Profile != "homol" || cfg.Port != 8081 || cfg.DatabaseURL != process["DATABASE_URL"] {
+		t.Fatalf("unexpected profile config: %+v", cfg)
+	}
+	if len(cfg.CORSAllowedOrigins) != 1 || cfg.CORSAllowedOrigins[0] != "https://calculator.example" {
+		t.Fatalf("CORS origins = %#v", cfg.CORSAllowedOrigins)
+	}
+}
+
+func TestLoadFromRejectsInvalidRailwayPort(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APP_PROFILE=develop\nDATABASE_URL=postgres://localhost/db\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadFrom(dir, func(key string) (string, bool) {
+		if key == "PORT" {
+			return "invalid", true
+		}
+		return "", false
+	})
+	if err == nil || !strings.Contains(err.Error(), "PORT") {
+		t.Fatalf("invalid Railway port error = %v", err)
 	}
 }
 
