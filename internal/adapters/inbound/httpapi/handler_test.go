@@ -273,18 +273,26 @@ func TestHealthEndpoints(t *testing.T) {
 }
 
 func TestCORSAndSwagger(t *testing.T) {
-	handler := NewRouter(&fakeService{}, &fakeReadiness{}, []string{"http://localhost:5173"})
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
-	req.Header.Set("Origin", "http://localhost:5173")
-	req.Header.Set("Access-Control-Request-Method", "POST")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
-		t.Fatalf("CORS preflight = %d, headers = %#v", rec.Code, rec.Header())
+	allowedOrigins := []string{
+		"http://localhost:5173",
+		"http://127.0.0.1:5173",
+		"http://localhost:4173",
+		"http://127.0.0.1:4173",
 	}
-	req = httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
+	handler := NewRouter(&fakeService{}, &fakeReadiness{}, allowedOrigins)
+	for _, origin := range allowedOrigins {
+		req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != origin {
+			t.Errorf("CORS preflight for %s = %d, headers = %#v", origin, rec.Code, rec.Header())
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/calculations", nil)
 	req.Header.Set("Origin", "https://untrusted.example")
-	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("untrusted CORS preflight = %d, headers = %#v", rec.Code, rec.Header())

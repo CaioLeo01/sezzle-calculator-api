@@ -29,7 +29,7 @@ services:
       APP_PORT: "7070"
       PORT: ""
       DATABASE_URL: "postgres://${CALCULATOR_DB_USER:-calculator}:${CALCULATOR_DB_PASSWORD:-calculator}@db:5432/${CALCULATOR_DB_NAME:-calculator}?sslmode=disable"
-      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173
       AUTO_MIGRATE: "true"
     ports:
       - "127.0.0.1:7070:7070"
