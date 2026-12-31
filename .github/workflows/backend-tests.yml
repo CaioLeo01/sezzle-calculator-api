@@ -28,11 +28,33 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Run Go tests
-        run: go test ./...
+      - name: Run Go tests with coverage
+        run: go test -coverprofile=coverage.out ./...
 
       - name: Check for data races
         run: go test -race ./...
 
       - name: Run Go vet
         run: go vet ./...
+
+      - name: Generate Go coverage reports
+        if: always()
+        shell: bash
+        run: |
+          if [[ -s coverage.out ]]; then
+            go tool cover -html=coverage.out -o coverage.html
+            go tool cover -func=coverage.out > coverage.txt
+          else
+            echo "::warning::No Go coverage profile was generated."
+          fi
+
+      - name: Upload Go coverage artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-coverage-report
+          path: |
+            coverage.out
+            coverage.html
+            coverage.txt
+          if-no-files-found: warn
