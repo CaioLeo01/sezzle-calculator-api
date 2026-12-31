@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,71 @@ func TestCreateCalculation(t *testing.T) {
 	var got domain.Calculation
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Result != 5 || got.Operation != domain.Add {
 		t.Fatalf("response = %+v, error = %v", got, err)
+	}
+}
+
+func TestSecurityHeadersAndLocallyServedSwagger(t *testing.T) {
+	handler := NewRouter(&fakeService{}, &fakeReadiness{}, nil)
+
+	apiResponse := httptest.NewRecorder()
+	handler.ServeHTTP(apiResponse, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+	for header, want := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "no-referrer",
+	} {
+		if got := apiResponse.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+
+	swaggerResponse := httptest.NewRecorder()
+	handler.ServeHTTP(swaggerResponse, httptest.NewRequest(http.MethodGet, "/swagger/", nil))
+	if swaggerResponse.Code != http.StatusOK {
+		t.Fatalf("Swagger status = %d", swaggerResponse.Code)
+	}
+	if strings.Contains(swaggerResponse.Body.String(), "unpkg.com") || !strings.Contains(swaggerResponse.Body.String(), "/swagger/swagger-ui-bundle.js") {
+		t.Fatalf("Swagger page is not using local assets")
+	}
+	if got := swaggerResponse.Header().Get("Content-Security-Policy"); got != swaggerContentSecurityPolicy {
+		t.Fatalf("Swagger CSP = %q", got)
+	}
+
+	assetResponse := httptest.NewRecorder()
+	handler.ServeHTTP(assetResponse, httptest.NewRequest(http.MethodGet, "/swagger/swagger-init.js", nil))
+	if assetResponse.Code != http.StatusOK || assetResponse.Header().Get("Content-Type") != "application/javascript; charset=utf-8" {
+		t.Fatalf("Swagger asset status/content type = %d/%q", assetResponse.Code, assetResponse.Header().Get("Content-Type"))
+	}
+}
+
+func TestAPIRateLimitDoesNotTrustForwardedHeadersOrThrottleHealth(t *testing.T) {
+	handler := NewRouter(&fakeService{}, &fakeReadiness{}, nil)
+	for i := 0; i < int(defaultRateBurst); i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/calculations", strings.NewReader(`{"operation":"add","operands":[2,3]}`))
+		req.RemoteAddr = "203.0.113.10:5000"
+		req.Header.Set("X-Forwarded-For", "198.51.100."+strconv.Itoa(i+1))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("request %d status = %d; expected burst to allow request", i+1, rec.Code)
+		}
+	}
+
+	limited := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/calculations", nil)
+	request.RemoteAddr = "203.0.113.10:5000"
+	request.Header.Set("X-Forwarded-For", "198.51.100.99")
+	handler.ServeHTTP(limited, request)
+	if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") == "" || !strings.Contains(limited.Body.String(), `"rate_limited"`) {
+		t.Fatalf("rate limit response = %d, headers = %#v, body = %s", limited.Code, limited.Header(), limited.Body.String())
+	}
+
+	health := httptest.NewRecorder()
+	healthRequest := httptest.NewRequest(http.MethodGet, "/health/live", nil)
+	healthRequest.RemoteAddr = "203.0.113.10:5000"
+	handler.ServeHTTP(health, healthRequest)
+	if health.Code != http.StatusOK {
+		t.Fatalf("health route was rate limited: %d", health.Code)
 	}
 }
 
@@ -226,7 +292,7 @@ func TestCORSAndSwagger(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "SwaggerUIBundle") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/swagger/swagger-ui-bundle.js") {
 		t.Fatalf("Swagger UI status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodGet, "/swagger/openapi.json", nil)
