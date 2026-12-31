@@ -40,7 +40,10 @@ func LoadFrom(dir string, lookup func(string) (string, bool)) (Config, error) {
 	}
 	profileValues, err := readEnv(filepath.Join(dir, ".env."+profile))
 	if err != nil {
-		return Config{}, fmt.Errorf("read profile file .env.%s: %w", profile, err)
+		if !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("read profile file .env.%s: %w", profile, err)
+		}
+		profileValues = map[string]string{}
 	}
 
 	get := func(key string) string {
@@ -54,10 +57,16 @@ func LoadFrom(dir string, lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	port := 7070
-	if raw := get("APP_PORT"); raw != "" {
-		port, err = strconv.Atoi(raw)
+	rawPort := get("APP_PORT")
+	portVariable := "APP_PORT"
+	if railwayPort, ok := lookup("PORT"); ok && strings.TrimSpace(railwayPort) != "" {
+		rawPort = strings.TrimSpace(railwayPort)
+		portVariable = "PORT"
+	}
+	if rawPort != "" {
+		port, err = strconv.Atoi(rawPort)
 		if err != nil || port < 1 || port > 65535 {
-			return Config{}, errors.New("APP_PORT must be an integer between 1 and 65535")
+			return Config{}, fmt.Errorf("%s must be an integer between 1 and 65535", portVariable)
 		}
 	}
 	databaseURL := get("DATABASE_URL")
